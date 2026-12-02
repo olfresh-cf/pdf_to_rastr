@@ -47,6 +47,12 @@ def rasterize_pdf(input_pdf, output_base, dpi, split_pages=False, logger=None, p
     """
     try:
         doc = pymupdf.open(input_pdf)
+        if doc.needs_pass:
+            doc.close()
+            return False, [], "Ошибка: PDF защищён паролем. Обработка защищённых файлов не поддерживается."
+        if len(doc) == 0:
+            doc.close()
+            return False, [], "Ошибка: в PDF нет страниц."
         zoom = dpi / 72.0
         mat = pymupdf.Matrix(zoom, zoom)
 
@@ -223,15 +229,28 @@ def gui_mode():
         sys.exit(0)
 
 
+def _pause():
+    """Пауза перед закрытием окна консоли (двойной клик по .exe)."""
+    try:
+        input("\nНажмите Enter для выхода...")
+    except EOFError:
+        pass
+
+
 def console_mode(args):
     """Запуск в режиме командной строки"""
     base_name = os.path.splitext(os.path.basename(args.inputFile))[0]
     output_dir = os.path.dirname(args.inputFile) or "."
 
     if args.output:
+        try:
+            os.makedirs(args.output, exist_ok=True)
+        except OSError as e:
+            print(f"Ошибка: не удалось создать папку вывода '{args.output}': {e}")
+            if not args.quiet:
+                _pause()
+            sys.exit(1)
         output_base = os.path.join(args.output, f"{base_name}_{args.dpi}dpi")
-        if not os.path.exists(args.output):
-            os.makedirs(args.output)
     else:
         output_base = os.path.join(output_dir, f"{base_name}_{args.dpi}dpi")
 
@@ -239,42 +258,34 @@ def console_mode(args):
     log_file = None
     if args.quiet:
         # В тихом режиме пишем лог в файл
-        log_file = os.path.join(output_dir if not args.output else args.output, "rasterize_log.txt")
+        log_file = os.path.join(args.output if args.output else output_dir, "rasterize_log.txt")
 
     logger = setup_logger(log_file=log_file, quiet=args.quiet)
 
-    if not args.quiet:
-        logger.info(f"Обработка файла: {args.inputFile}")
-        logger.info(f"Разрешение: {args.dpi} DPI")
-        logger.info(f"Разбивка на страницы: {'Да' if args.split else 'Нет'}")
-        logger.info("")
+    logger.info(f"Обработка файла: {args.inputFile}")
+    logger.info(f"Разрешение: {args.dpi} DPI")
+    logger.info(f"Разбивка на страницы: {'Да' if args.split else 'Нет'}")
+    if not (72 <= args.dpi <= 600):
+        logger.info(f"Внимание: DPI {args.dpi} вне рекомендуемого диапазона 72-600.")
+    logger.info("")
 
     def progress_callback(current, total, status):
-        if not args.quiet:
-            logger.info(status)
+        logger.info(status)
 
     success, created_files, message = rasterize_pdf(
         args.inputFile, output_base, args.dpi, args.split, logger, progress_callback
     )
 
     if success:
-        if not args.quiet:
-            logger.info("")
-            logger.info(message)
-            logger.info(f"Создано файлов: {len(created_files)}")
-            for f in created_files:
-                logger.info(f"  - {f}")
-
-        if log_file:
-            logger.info(f"Лог сохранен: {log_file}")
+        logger.info("")
+        logger.info(message)
+        logger.info(f"Создано файлов: {len(created_files)}")
+        for f in created_files:
+            logger.info(f"  - {f}")
     else:
+        logger.error(message)
         if not args.quiet:
-            logger.error(message)
-
-        if log_file:
-            logger.error(f"Ошибка: {message}")
-            logger.info(f"Лог сохранен: {log_file}")
-
+            _pause()
         sys.exit(1)
 
     # В тихом режиме закрываем сразу
@@ -282,8 +293,19 @@ def console_mode(args):
         sys.exit(0)
     # Иначе ждем нажатия Enter
     else:
-        input("\nНажмите Enter для выхода...")
+        _pause()
         sys.exit(0)
+
+
+def valid_dpi(value):
+    """Проверка диапазона DPI на этапе парсинга аргументов."""
+    try:
+        dpi = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"DPI должен быть целым числом, получено: {value!r}")
+    if not (1 <= dpi <= 2400):
+        raise argparse.ArgumentTypeError(f"DPI {dpi} вне допустимого диапазона 1-2400")
+    return dpi
 
 
 def main():
@@ -310,7 +332,7 @@ def main():
         """
     )
 
-    parser.add_argument("--dpi", type=int, default=250, help="Разрешение растеризации в DPI (по умолчанию: 250)")
+    parser.add_argument("--dpi", type=valid_dpi, default=250, help="Разрешение растеризации в DPI (по умолчанию: 250, рекомендуется 200-300)")
     parser.add_argument("--input", dest="inputFile", type=str, help="Путь к исходному PDF файлу")
     parser.add_argument("--split", action="store_true", help="Разбить PDF на отдельные файлы по страницам")
     parser.add_argument("--output", type=str, help="Папка для сохранения результатов")
@@ -320,8 +342,10 @@ def main():
 
     # Если указан inputFile - работаем в консольном режиме
     if args.inputFile:
-        if not os.path.exists(args.inputFile):
+        if not os.path.isfile(args.inputFile):
             print(f"Ошибка: Файл не найден: {args.inputFile}")
+            if not args.quiet:
+                _pause()
             sys.exit(1)
 
         console_mode(args)

@@ -23,3 +23,6 @@ rasterize_log.txt
 # ОС
 Thumbs.db
 .DS_Store
+
+#test pdf
+test_pdf/
