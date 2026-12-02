@@ -1,0 +1,5 @@
+# Основные зависимости
+PyMuPDF>=1.24,<3
+
+# Для сборки .exe (опционально)
+# pip install pyinstaller

@@ -1,0 +1,25 @@
+# Виртуальное окружение
+venv/
+.venv/
+env/
+
+# Артефакты сборки
+build/
+dist/
+
+# Кэш Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# PyCharm / IDE
+.idea/
+.vscode/
+
+# Логи и временные файлы
+*.log
+rasterize_log.txt
+
+# ОС
+Thumbs.db
+.DS_Store
